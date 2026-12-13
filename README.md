@@ -3,7 +3,7 @@
 </p>
 
 
-[![Platform](https://img.shields.io/badge/platform-Windows-blue)](https://github.com/yourusername/wiredigg)  
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/JustVugg/Wiredigg)  
 [![Python](https://img.shields.io/badge/python-3.7%2B-brightgreen)](https://www.python.org/)  
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -53,16 +53,18 @@ Designed for network administrators, security professionals, and IT enthusiasts,
 
 ## **Requirements**
 
-- Python 3.7+
+- Python 3.7+ with Tkinter. Windows and python.org installers include it. Homebrew Python does not, and `pip` cannot install it.
 - Required Python packages:
-  - `tkinter`
   - `numpy`
   - `matplotlib`
   - `networkx`
   - `scikit-learn`
-  - `netifaces`
+  - `netifaces` (`netifaces2` on Python 3.12+, same import name)
   - `pandas`
+  - `scipy`
+  - `statsmodels`
   - `requests`
+  - `pyperclip`
 
 ---
 
@@ -70,23 +72,33 @@ Designed for network administrators, security professionals, and IT enthusiasts,
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/Zrufy/wiredigg.git
-   cd wiredigg
+   git clone https://github.com/JustVugg/Wiredigg.git
+   cd Wiredigg
    ```
 
-2. Install required packages:
+2. On macOS with Homebrew Python, install the Tk formula that matches that Python. For Python 3.13:
+
+   ```bash
+   brew install python-tk@3.13
+   ```
+
+   Use `@3.14`, `@3.15`, and so on to match `python --version`.
+
+3. Install required packages:
 
    ```bash
    pip install -r requirements.txt
    ```
 
-3. Run the application:
+4. Run the application:
 
    ```bash
-   python wiredigg.py
+   python Wiredigg.py
    ```
 
-> **Note:** Administrator/root privileges are required for packet capture on most systems.
+> **Note:** On Windows and Linux, live capture needs administrator or root. Without a working capture device, or when the interface has no traffic, the packet list stays empty.
+>
+> On macOS, live capture reads `/dev/bpf`, the same device Wireshark uses. Root is not required when your user is in the `access_bpf` group. Wireshark's ChmodBPF installer creates that group.
 
 ---
 
@@ -95,9 +107,9 @@ Designed for network administrators, security professionals, and IT enthusiasts,
 ### **Capturing Network Traffic**
 
 1. Select a network interface from the dropdown list.
-2. Click **"Start Capture"** to begin monitoring network traffic.
+2. Click **"Start capture"** to begin monitoring network traffic.
 3. Use filters to focus on specific protocols, IPs, or ports.
-4. Click **"Stop Capture"** when done.
+4. Click **"Stop capture"** when done.
 
 ### **Analyzing Threats**
 
@@ -115,18 +127,18 @@ Designed for network administrators, security professionals, and IT enthusiasts,
 ### **Working with IoT Devices**
 
 1. Navigate to the **"IoT/Cloud"** tab.
-2. Click **"Identify IoT Devices"** to detect and classify network devices.
+2. Click **"Identify IoT devices"** to detect and classify network devices.
 3. View detailed information about each device and assess potential risks.
 
 ### **Generating Traffic Predictions**
 
-1. Navigate to the **"Predictive Analysis"** tab.
-2. Click **"Generate Predictions"** to view traffic forecasts.
+1. Navigate to the **"Predictive analytics"** tab.
+2. Click **"Generate predictions"** to view traffic forecasts.
 3. Monitor potential traffic anomalies and trends.
 
 ### **Custom Packet Sending**
 
-1. Use the **"Send Simple Packet"** feature to test network connectivity and response.
+1. Use the **"Send simple packet"** button to test network connectivity and response.
 2. Enter destination IP, protocol (TCP/UDP), port, and data.
 3. Click **"Send"** to transmit the packet.
 4. View response data if available.
@@ -182,6 +194,8 @@ This project is licensed under the MIT License — see the [LICENSE](LICENSE) fi
 * **Scikit-learn** for machine learning capabilities.
 * **Netifaces** for network interface detection.
 * **Requests** for HTTP communication.
+* **Pandas**, **SciPy**, and **Statsmodels** for traffic forecasting.
+* **Pyperclip** for clipboard export.
 
 ---
 

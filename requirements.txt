@@ -1,0 +1,12 @@
+numpy
+matplotlib
+networkx
+scikit-learn
+pandas
+scipy
+statsmodels
+requests
+pyperclip
+scapy; sys_platform == "darwin"
+netifaces; python_version < "3.12"
+netifaces2; python_version >= "3.12"

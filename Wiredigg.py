@@ -14,8 +14,8 @@ import re
 import socket
 import warnings
 import traceback
-from ctypes import windll
 from add_ico_hook import resource_path
+from i18n import available_languages, set_language, translate as tr
 
 import requests
 import json
@@ -210,12 +210,28 @@ except:
 ico_path = resource_path("wiredigg.ico")
 
 
+def _safe_iconbitmap(self, bitmap=None, default=None):
+    """Tk iconbitmap only accepts Windows .ico files. Ignore that failure elsewhere."""
+    try:
+        if default is not None:
+            self.tk.call("wm", "iconbitmap", self._w, "-default", default)
+        elif bitmap:
+            return self.tk.call("wm", "iconbitmap", self._w, bitmap)
+        return self.tk.call("wm", "iconbitmap", self._w)
+    except tk.TclError:
+        return ""
+
+
+tk.Wm.iconbitmap = _safe_iconbitmap
+
 warnings.filterwarnings('ignore')
 
 class NetworkAnalyzer:
     def __init__(self, root):
         self.root = root
-        self.root.title("Wiredigg - Advanced Network Analysis Tool")
+        self.root.title(tr("Wiredigg - Advanced Network Analysis Tool"))
+        self._i18n_items = getattr(self, "_i18n_items", [])
+        self._remember_i18n("title", self.root, "Wiredigg - Advanced Network Analysis Tool")
         self.root.geometry("1200x900")
         self.root.configure(bg="#2e3440")
         root.iconbitmap(ico_path)
@@ -331,6 +347,55 @@ class NetworkAnalyzer:
 
         self.root.after(100, self.process_packet_queue)
 
+    def _remember_i18n(self, kind, widget, text):
+        self._i18n_items.append((kind, widget, text))
+        self._apply_i18n(kind, widget, text)
+
+    def _apply_i18n(self, kind, widget, text):
+        translated = tr(text)
+        if kind == "text":
+            widget.configure(text=translated)
+        elif kind == "tab":
+            notebook, tab = widget
+            notebook.tab(tab, text=translated)
+        elif kind == "heading":
+            tree, column = widget
+            tree.heading(column, text=translated)
+        elif kind == "title":
+            widget.title(translated)
+
+    def _on_language_selected(self, _event=None):
+        selected = self.language_combo.get()
+        code = "en"
+        for lang_code, label in available_languages().items():
+            if label == selected:
+                code = lang_code
+                break
+        set_language(code)
+        for kind, widget, text in self._i18n_items:
+            self._apply_i18n(kind, widget, text)
+        self._refresh_filter_status_text()
+        if getattr(self, "captured_packets", None):
+            self.update_statistics()
+
+    def _refresh_filter_status_text(self):
+        proto = self.proto_filter_var.get() if hasattr(self, "proto_filter_var") else ""
+        ip = self.ip_filter_var.get() if hasattr(self, "ip_filter_var") else ""
+        port = self.port_filter_var.get() if hasattr(self, "port_filter_var") else ""
+        parts = []
+        if proto:
+            parts.append(f"{tr('Protocol:')} {proto}")
+        if ip:
+            parts.append(f"{tr('IP:')} {ip}")
+        if port:
+            parts.append(f"{tr('Port:')} {port}")
+        if not hasattr(self, "filter_status"):
+            return
+        if parts:
+            self.filter_status.configure(text=tr("Active filters") + ": " + ", ".join(parts))
+        else:
+            self.filter_status.configure(text=tr("No active filters"))
+
     def create_main_layout(self):
         # Main frame
 
@@ -349,13 +414,17 @@ class NetworkAnalyzer:
         
         # Dropdown for interfaces
 
-        ttk.Label(top_row_frame, text="Interface:", style="BlackText.TLabel",foreground="white").pack(side=tk.LEFT, padx=2)
+        interface_label = ttk.Label(top_row_frame, text="Interface:", style="BlackText.TLabel",foreground="white")
+        self._remember_i18n("text", interface_label, "Interface:")
+        interface_label.pack(side=tk.LEFT, padx=2)
         self.interface_dropdown = ttk.Combobox(top_row_frame, textvariable=self.selected_interface, width=20, foreground="black")
         self.interface_dropdown.pack(side=tk.LEFT, padx=2)
                 
         # Protocol filter
 
-        ttk.Label(top_row_frame, text="Protocol:", style="BlackText.TLabel",foreground="white").pack(side=tk.LEFT, padx=2)
+        protocol_label = ttk.Label(top_row_frame, text="Protocol:", style="BlackText.TLabel",foreground="white")
+        self._remember_i18n("text", protocol_label, "Protocol:")
+        protocol_label.pack(side=tk.LEFT, padx=2)
         self.proto_filter_var = tk.StringVar()
         proto_combo = ttk.Combobox(top_row_frame, textvariable=self.proto_filter_var, 
                                 values=["", "TCP", "UDP", "ICMP", "HTTP", "HTTPS", "DNS"], width=6, foreground="black")
@@ -363,14 +432,18 @@ class NetworkAnalyzer:
         
         # IP filter
 
-        ttk.Label(top_row_frame, text="IP:", style="BlackText.TLabel",foreground="white").pack(side=tk.LEFT, padx=2)
+        ip_label = ttk.Label(top_row_frame, text="IP:", style="BlackText.TLabel",foreground="white")
+        self._remember_i18n("text", ip_label, "IP:")
+        ip_label.pack(side=tk.LEFT, padx=2)
         self.ip_filter_var = tk.StringVar()
         ip_entry = ttk.Entry(top_row_frame, textvariable=self.ip_filter_var, width=12, foreground="black")
         ip_entry.pack(side=tk.LEFT, padx=2)
         
         # Port filter
 
-        ttk.Label(top_row_frame, text="Port:", style="BlackText.TLabel",foreground="white").pack(side=tk.LEFT, padx=2)
+        port_label = ttk.Label(top_row_frame, text="Port:", style="BlackText.TLabel",foreground="white")
+        self._remember_i18n("text", port_label, "Port:")
+        port_label.pack(side=tk.LEFT, padx=2)
         self.port_filter_var = tk.StringVar()
         port_entry = ttk.Entry(top_row_frame, textvariable=self.port_filter_var, width=5, foreground="black")
         port_entry.pack(side=tk.LEFT, padx=2)
@@ -378,14 +451,17 @@ class NetworkAnalyzer:
         # Filter buttons
 
         apply_btn = ttk.Button(top_row_frame, text="Apply", command=self.apply_filters, width=7)
+        self._remember_i18n("text", apply_btn, "Apply")
         apply_btn.pack(side=tk.LEFT, padx=2)
         
         reset_btn = ttk.Button(top_row_frame, text="Reset", command=self.reset_filters, width=6)
+        self._remember_i18n("text", reset_btn, "Reset")
         reset_btn.pack(side=tk.LEFT, padx=2)
                 
         # Promiscuous Mode
 
         promisc_check = ttk.Checkbutton(top_row_frame, text="Promiscuous Mode", variable=self.promisc_mode)
+        self._remember_i18n("text", promisc_check, "Promiscuous Mode")
         promisc_check.pack(side=tk.LEFT, padx=2)
     
         
@@ -396,7 +472,7 @@ class NetworkAnalyzer:
         
         # Filter status label
 
-        self.filter_status = ttk.Label(filter_status_frame, text="No active filters", font=("Arial", 8), foreground="white")
+        self.filter_status = ttk.Label(filter_status_frame, text=tr("No active filters"), font=("Arial", 8), foreground="white")
         self.filter_status.pack(side=tk.LEFT, padx=5,pady=15)
         
         # Add tooltip to help user
@@ -409,28 +485,51 @@ class NetworkAnalyzer:
         
         # Control buttons
 
+        language_frame = ttk.Frame(control_frame)
+        language_frame.pack(side=tk.RIGHT, padx=5)
+        self.language_label = ttk.Label(language_frame, text="Language:")
+        self._remember_i18n("text", self.language_label, "Language:")
+        self.language_label.pack(side=tk.LEFT)
+        self.language_combo = ttk.Combobox(
+            language_frame,
+            width=12,
+            state="readonly",
+            values=list(available_languages().values()),
+        )
+        self.language_combo.set(available_languages()["en"])
+        self.language_combo.pack(side=tk.LEFT, padx=4)
+        self.language_combo.bind("<<ComboboxSelected>>", self._on_language_selected)
+
         self.start_button = ttk.Button(control_frame, text="Start capture", command=self.start_capture)
+        self._remember_i18n("text", self.start_button, "Start capture")
         self.start_button.pack(side=tk.LEFT, padx=5)
         
         self.stop_button = ttk.Button(control_frame, text="Stop capture", command=self.stop_capture, state=tk.DISABLED)
+        self._remember_i18n("text", self.stop_button, "Stop capture")
         self.stop_button.pack(side=tk.LEFT, padx=5)
         
         save_button = ttk.Button(control_frame, text="Save capture", command=self.save_capture)
+        self._remember_i18n("text", save_button, "Save capture")
         save_button.pack(side=tk.LEFT, padx=5)
         
         load_button = ttk.Button(control_frame, text="Load capture", command=self.load_capture)
+        self._remember_i18n("text", load_button, "Load capture")
         load_button.pack(side=tk.LEFT, padx=5)
 
         mlbutton_button = ttk.Button(control_frame, text="Reset ML Model", command=self.reset_ml_model)
+        self._remember_i18n("text", mlbutton_button, "Reset ML Model")
         mlbutton_button.pack(side=tk.LEFT, padx=5)
 
         test_button = ttk.Button(control_frame, text="Generate test traffic", command=self.generate_test_traffic)
+        self._remember_i18n("text", test_button, "Generate test traffic")
         test_button.pack(side=tk.LEFT, padx=5)
         
         info_button = ttk.Button(control_frame, text="Interface info", command=self.show_interface_info)
+        self._remember_i18n("text", info_button, "Interface info")
         info_button.pack(side=tk.LEFT, padx=5)
 
-        simple_send_button = ttk.Button(control_frame, text="Send Simple Package", command=self.send_simple_packet)
+        simple_send_button = ttk.Button(control_frame, text="Send simple packet", command=self.send_simple_packet)
+        self._remember_i18n("text", simple_send_button, "Send simple packet")
         simple_send_button.pack(side=tk.LEFT, padx=5)
         
         # Notebook for cards
@@ -441,7 +540,8 @@ class NetworkAnalyzer:
         # Packages tab
 
         packets_frame = ttk.Frame(self.notebook)
-        self.notebook.add(packets_frame, text="Pacchetti")
+        self.notebook.add(packets_frame, text=tr("Packets"))
+        self._remember_i18n("tab", (self.notebook, packets_frame), "Packets")
         
         # First define the columns
 
@@ -455,7 +555,8 @@ class NetworkAnalyzer:
         self.setup_virtual_treeview.bind("<<TreeviewSelect>>", self.on_packet_select)
                 
         for col in packet_columns:
-            self.setup_virtual_treeview.heading(col, text=col)
+            self.setup_virtual_treeview.heading(col, text=tr(col))
+            self._remember_i18n("heading", (self.setup_virtual_treeview, col), col)
             width = 100 if col != "Information" else 300
             self.setup_virtual_treeview.column(col, width=width)
 
@@ -484,7 +585,8 @@ class NetworkAnalyzer:
 
         # Now that packets_frame is configured, add the options frame
 
-        view_options_frame = ttk.LabelFrame(self.root, text="Viewing options")
+        view_options_frame = ttk.LabelFrame(self.root, text=tr("Viewing options"))
+        self._remember_i18n("text", view_options_frame, "Viewing options")
         view_options_frame.pack(fill=tk.X, padx=10, pady=5)
 
         # Variable for auto-scroll state
@@ -496,21 +598,23 @@ class NetworkAnalyzer:
 
         auto_scroll_check = ttk.Checkbutton(
             view_options_frame,
-            text="Scroll automatico",
+            text="Automatic scroll",
             variable=self.auto_scroll_var
         )
+        self._remember_i18n("text", auto_scroll_check, "Automatic scroll")
         auto_scroll_check.pack(side=tk.LEFT, padx=10, pady=5)
 
         # Optional tooltip
 
         if hasattr(self, 'create_tooltip'):
             self.create_tooltip(auto_scroll_check, 
-                            "If enabled, the view automatically scrolls to show new packages")
+                            "If enabled, the view automatically scrolls to show new packets")
         
         # Statistics tab
 
         stats_frame = ttk.Frame(self.notebook)
-        self.notebook.add(stats_frame, text="Statistics")
+        self.notebook.add(stats_frame, text=tr("Statistics"))
+        self._remember_i18n("tab", (self.notebook, stats_frame), "Statistics")
         
         # Graphs for statistics
 
@@ -520,7 +624,8 @@ class NetworkAnalyzer:
         # Protocols tab
 
         protocols_frame = ttk.Frame(self.stats_notebook)
-        self.stats_notebook.add(protocols_frame, text="Protocols")
+        self.stats_notebook.add(protocols_frame, text=tr("Protocols"))
+        self._remember_i18n("tab", (self.stats_notebook, protocols_frame), "Protocols")
         
         self.protocol_fig = plt.Figure(figsize=(6, 5), dpi=100)
         self.protocol_canvas = FigureCanvasTkAgg(self.protocol_fig, protocols_frame)
@@ -529,7 +634,8 @@ class NetworkAnalyzer:
         # Flows tab
 
         flows_frame = ttk.Frame(self.stats_notebook)
-        self.stats_notebook.add(flows_frame, text="Network flows")
+        self.stats_notebook.add(flows_frame, text=tr("Network flows"))
+        self._remember_i18n("tab", (self.stats_notebook, flows_frame), "Network flows")
         
         self.flow_fig = plt.Figure(figsize=(6, 5), dpi=100)
         self.flow_canvas = FigureCanvasTkAgg(self.flow_fig, flows_frame)
@@ -538,16 +644,23 @@ class NetworkAnalyzer:
         # Safety tab
 
         security_frame = ttk.Frame(self.notebook)
-        self.notebook.add(security_frame, text="Security Analysis")
+        self.notebook.add(security_frame, text=tr("Security Analysis"))
+        self._remember_i18n("tab", (self.notebook, security_frame), "Security Analysis")
 
         # Add control buttons
 
         security_controls = ttk.Frame(security_frame)
         security_controls.pack(fill=tk.X, padx=5, pady=5)
 
-        ttk.Button(security_controls, text="Analyze Threats", command=self.analyze_threats).pack(side=tk.LEFT, padx=5)
-        ttk.Button(security_controls, text="ML Detection", command=self.run_anomaly_detection).pack(side=tk.LEFT, padx=5)
-        ttk.Button(security_controls, text="Batch Actions", command=self.create_batch_action_dialog).pack(side=tk.LEFT, padx=5)
+        analyze_button = ttk.Button(security_controls, text="Analyze Threats", command=self.analyze_threats)
+        self._remember_i18n("text", analyze_button, "Analyze Threats")
+        analyze_button.pack(side=tk.LEFT, padx=5)
+        ml_button = ttk.Button(security_controls, text="ML Detection", command=self.run_anomaly_detection)
+        self._remember_i18n("text", ml_button, "ML Detection")
+        ml_button.pack(side=tk.LEFT, padx=5)
+        batch_button = ttk.Button(security_controls, text="Batch Actions", command=self.create_batch_action_dialog)
+        self._remember_i18n("text", batch_button, "Batch Actions")
+        batch_button.pack(side=tk.LEFT, padx=5)
 
         # Create tree frame to contain table and scrollbars
 
@@ -560,7 +673,8 @@ class NetworkAnalyzer:
         self.threat_tree = ttk.Treeview(tree_frame, columns=threat_columns, show="headings")
 
         for col in threat_columns:
-            self.threat_tree.heading(col, text=col)
+            self.threat_tree.heading(col, text=tr(col))
+            self._remember_i18n("heading", (self.threat_tree, col), col)
             width = 100 if col not in ("Description", "Threat type") else 200
             self.threat_tree.column(col, width=width)
 
@@ -599,13 +713,18 @@ class NetworkAnalyzer:
         # IoT/Cloud Tab
 
         iot_frame = ttk.Frame(self.notebook)
-        self.notebook.add(iot_frame, text="IoT/Cloud")
+        self.notebook.add(iot_frame, text=tr("IoT/Cloud"))
+        self._remember_i18n("tab", (self.notebook, iot_frame), "IoT/Cloud")
         
         iot_controls = ttk.Frame(iot_frame)
         iot_controls.pack(fill=tk.X, padx=5, pady=5)
         
-        ttk.Button(iot_controls, text="Identify IoT devices", command=self.detect_iot_devices).pack(side=tk.LEFT, padx=5)
-        ttk.Button(iot_controls, text="Analyze cloud protocols", command=self.analyze_cloud_protocols).pack(side=tk.LEFT, padx=5)
+        identify_button = ttk.Button(iot_controls, text="Identify IoT devices", command=self.detect_iot_devices)
+        self._remember_i18n("text", identify_button, "Identify IoT devices")
+        identify_button.pack(side=tk.LEFT, padx=5)
+        cloud_button = ttk.Button(iot_controls, text="Analyze cloud protocols", command=self.analyze_cloud_protocols)
+        self._remember_i18n("text", cloud_button, "Analyze cloud protocols")
+        cloud_button.pack(side=tk.LEFT, padx=5)
         
         # IoT device table
 
@@ -613,7 +732,8 @@ class NetworkAnalyzer:
         self.iot_tree = ttk.Treeview(iot_frame, columns=iot_columns, show="headings")
         
         for col in iot_columns:
-            self.iot_tree.heading(col, text=col)
+            self.iot_tree.heading(col, text=tr(col))
+            self._remember_i18n("heading", (self.iot_tree, col), col)
             self.iot_tree.column(col, width=100)
         
         self.iot_tree.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
@@ -621,12 +741,15 @@ class NetworkAnalyzer:
         # Predictive analysis card
 
         predictive_frame = ttk.Frame(self.notebook)
-        self.notebook.add(predictive_frame, text="Predictive analytics")
+        self.notebook.add(predictive_frame, text=tr("Predictive analytics"))
+        self._remember_i18n("tab", (self.notebook, predictive_frame), "Predictive analytics")
         
         predict_controls = ttk.Frame(predictive_frame)
         predict_controls.pack(fill=tk.X, padx=5, pady=5)
         
-        ttk.Button(predict_controls, text="Generate predictions", command=self.generate_predictions).pack(side=tk.LEFT, padx=5)
+        predict_button = ttk.Button(predict_controls, text="Generate predictions", command=self.generate_predictions)
+        self._remember_i18n("text", predict_button, "Generate predictions")
+        predict_button.pack(side=tk.LEFT, padx=5)
         
         self.predict_fig = plt.Figure(figsize=(6, 5), dpi=100)
         self.predict_canvas = FigureCanvasTkAgg(self.predict_fig, predictive_frame)
@@ -634,7 +757,7 @@ class NetworkAnalyzer:
         
         # Status bar
 
-        self.status_bar = ttk.Label(self.root, text="Wiredigg Ready - Select an Interface and Start Capturing", relief=tk.SUNKEN, anchor=tk.W)
+        self.status_bar = ttk.Label(self.root, text=tr("Wiredigg Ready - Select an interface and start capturing"), relief=tk.SUNKEN, anchor=tk.W)
         self.status_bar.pack(side=tk.BOTTOM, fill=tk.X)
 
     def setup_threat_column_sorting(self):
@@ -697,12 +820,12 @@ class NetworkAnalyzer:
             if c == col:
                 # Show arrow for sorted column
                 if self.threat_sort_directions[c]:
-                    self.threat_tree.heading(c, text=f"{c} ▼")
+                    self.threat_tree.heading(c, text=f"{tr(c)} ▼")
                 else:
-                    self.threat_tree.heading(c, text=f"{c} ▲")
+                    self.threat_tree.heading(c, text=f"{tr(c)} ▲")
             else:
                 # Remove arrow from other columns
-                self.threat_tree.heading(c, text=c)
+                self.threat_tree.heading(c, text=tr(c))
 
     def convert_time_to_sortable(self, time_str):
         """Convert time string to sortable format"""
@@ -779,12 +902,12 @@ class NetworkAnalyzer:
             if c == col:
                 # Show arrow for sorted column
                 if self.sort_directions[c]:
-                    self.setup_virtual_treeview.heading(c, text=f"{c} ▼")
+                    self.setup_virtual_treeview.heading(c, text=f"{tr(c)} ▼")
                 else:
-                    self.setup_virtual_treeview.heading(c, text=f"{c} ▲")
+                    self.setup_virtual_treeview.heading(c, text=f"{tr(c)} ▲")
             else:
                 # Remove arrow from other columns
-                self.setup_virtual_treeview.heading(c, text=c)
+                self.setup_virtual_treeview.heading(c, text=tr(c))
 
     def initialize_ml_model(self):
         """Initialize the machine learning model with incremental support"""
@@ -971,8 +1094,9 @@ class NetworkAnalyzer:
                 
                 # Update the status in the status bar in the main thread
 
-                self.root.after(0, lambda: self.status_bar.config(
-                    text=f"Training ML {training_mode} completato ({len(features)} pacchetti analizzati)"))
+                finished = tr("Background ML {mode} training finished ({count} packets analyzed)").format(
+                    mode=training_mode, count=len(features))
+                self.root.after(0, lambda text=finished: self.status_bar.config(text=text))
                 
                 # Restore the original state after 5 seconds
 
@@ -1254,7 +1378,7 @@ class NetworkAnalyzer:
             self.tooltip.wm_overrideredirect(True)
             self.tooltip.wm_geometry(f"+{x}+{y}")
             
-            label = ttk.Label(self.tooltip, text=text, background="#ffffe0", relief="solid", borderwidth=1,foreground="black")
+            label = ttk.Label(self.tooltip, text=tr(text), background="#ffffe0", relief="solid", borderwidth=1,foreground="black")
             label.pack()
         
         def leave(event):
@@ -1271,6 +1395,7 @@ class NetworkAnalyzer:
         proto = self.proto_filter_var.get()
         ip = self.ip_filter_var.get()
         port = self.port_filter_var.get()
+        self._snapshot_capture_filters()
         
         # Check if there are active filters
 
@@ -1279,18 +1404,7 @@ class NetworkAnalyzer:
             self.reset_filters()
             return
         
-        # Update the State of the Filter
-
-        filter_desc = []
-        if proto:
-            filter_desc.append(f"Protocol: {proto}")
-        if ip:
-            filter_desc.append(f"IP: {ip}")
-        if port:
-            filter_desc.append(f"Port: {port}")
-        
-        status_text = "Active filters: " + ", ".join(filter_desc)
-        self.filter_status.config(text=status_text)
+        self._refresh_filter_status_text()
         
         # If we are in capture mode, apply the filters immediately
 
@@ -1317,10 +1431,11 @@ class NetworkAnalyzer:
         self.proto_filter_var.set("")
         self.ip_filter_var.set("")
         self.port_filter_var.set("")
+        self._snapshot_capture_filters()
         
         # Update the state
 
-        self.filter_status.config(text="No active filter")
+        self._refresh_filter_status_text()
         
         # If we are in capture mode, update the view
 
@@ -1483,7 +1598,7 @@ class NetworkAnalyzer:
 
             # Input fields with more compact grid
 
-            ttk.Label(main_frame, text="IP destination:").grid(row=0, column=0, padx=5, pady=5, sticky=tk.W)
+            ttk.Label(main_frame, text=tr("IP destination:")).grid(row=0, column=0, padx=5, pady=5, sticky=tk.W)
             dst_ip_var = tk.StringVar(value="127.0.0.1")
             dst_ip_entry = ttk.Entry(main_frame, textvariable=dst_ip_var, width=20,foreground="black")
             dst_ip_entry.grid(row=0, column=1, padx=5, pady=5, sticky=tk.W)
@@ -1494,12 +1609,12 @@ class NetworkAnalyzer:
             ip_error_label = ttk.Label(main_frame, textvariable=ip_error_var, foreground="red")
             ip_error_label.grid(row=0, column=2, padx=5, pady=5, sticky=tk.W)
 
-            ttk.Label(main_frame, text="Protocol:").grid(row=1, column=0, padx=5, pady=5, sticky=tk.W)
+            ttk.Label(main_frame, text=tr("Protocol:")).grid(row=1, column=0, padx=5, pady=5, sticky=tk.W)
             protocol_var = tk.StringVar(value="TCP")
             protocol_combo = ttk.Combobox(main_frame, textvariable=protocol_var, values=["TCP", "UDP"], state="readonly", width=18,foreground="black")
             protocol_combo.grid(row=1, column=1, padx=5, pady=5, sticky=tk.W)
 
-            ttk.Label(main_frame, text="Port:").grid(row=2, column=0, padx=5, pady=5, sticky=tk.W)
+            ttk.Label(main_frame, text=tr("Port:")).grid(row=2, column=0, padx=5, pady=5, sticky=tk.W)
             port_var = tk.IntVar(value=80)
             port_entry = ttk.Entry(main_frame, textvariable=port_var, width=20,foreground="black")
             port_entry.grid(row=2, column=1, padx=5, pady=5, sticky=tk.W)
@@ -1510,7 +1625,7 @@ class NetworkAnalyzer:
             port_error_label = ttk.Label(main_frame, textvariable=port_error_var, foreground="red")
             port_error_label.grid(row=2, column=2, padx=5, pady=5, sticky=tk.W)
 
-            ttk.Label(main_frame, text="Data:").grid(row=3, column=0, padx=5, pady=5, sticky=tk.W)
+            ttk.Label(main_frame, text=tr("Data:")).grid(row=3, column=0, padx=5, pady=5, sticky=tk.W)
             data_var = tk.StringVar(value="Wiredigg Test Packet")
             data_entry = ttk.Entry(main_frame, textvariable=data_var, width=30,foreground="black")
             data_entry.grid(row=3, column=1, padx=5, pady=5, columnspan=2, sticky=tk.EW)
@@ -1521,14 +1636,14 @@ class NetworkAnalyzer:
 
             # State area with style
 
-            status_frame = ttk.LabelFrame(main_frame, text="Stato")
+            status_frame = ttk.LabelFrame(main_frame, text=tr("Status"))
             status_frame.grid(row=5, column=0, columnspan=3, sticky=tk.EW, padx=5, pady=5)
-            status_label = ttk.Label(status_frame, text="Ready for sending", padding="5 5 5 5")
+            status_label = ttk.Label(status_frame, text=tr("Ready for sending"), padding="5 5 5 5")
             status_label.pack(fill=tk.X)
 
             # Suggestion for common services (more compact)
 
-            hint_frame = ttk.LabelFrame(main_frame, text="Common ports")
+            hint_frame = ttk.LabelFrame(main_frame, text=tr("Common ports"))
             hint_frame.grid(row=6, column=0, columnspan=3, sticky=tk.EW, padx=5, pady=5)
             hint_text = "HTTP: 80 • HTTPS: 443 • SSH: 22 • DNS: 53 (UDP) • SMTP: 25"
             ttk.Label(hint_frame, text=hint_text, padding="5 5 5 5").pack(fill=tk.X)
@@ -1723,9 +1838,9 @@ class NetworkAnalyzer:
             # Custom style buttons for black text
 
             self.style.configure("Black.TButton", foreground="black")
-            ttk.Button(button_frame, text="Send", command=do_send_simple_packet,).pack(side=tk.RIGHT, padx=5)
-            ttk.Button(button_frame, text="Check Port", command=check_port).pack(side=tk.RIGHT, padx=5)
-            ttk.Button(button_frame, text="Cancel", command=send_window.destroy).pack(side=tk.RIGHT, padx=5)
+            ttk.Button(button_frame, text=tr("Send"), command=do_send_simple_packet,).pack(side=tk.RIGHT, padx=5)
+            ttk.Button(button_frame, text=tr("Check Port"), command=check_port).pack(side=tk.RIGHT, padx=5)
+            ttk.Button(button_frame, text=tr("Cancel"), command=send_window.destroy).pack(side=tk.RIGHT, padx=5)
             
         except Exception as e:
             messagebox.showerror("Error", f"Error opening window: {str(e)}")
@@ -1892,6 +2007,8 @@ class NetworkAnalyzer:
         # Memorizes the royal interface for use in capture functions
 
         self.real_interface = real_interface
+        self._capture_promisc = bool(self.promisc_mode.get())
+        self._snapshot_capture_filters()
         
         # Start capture thread
 
@@ -1918,13 +2035,182 @@ class NetworkAnalyzer:
         print("Capture stopped")
         self.update_statistics()
 
+    def _snapshot_capture_filters(self):
+        """Copy filter fields for the capture thread. Tk vars stay on the main thread."""
+        self._live_filters = (
+            self.proto_filter_var.get().upper() if hasattr(self, 'proto_filter_var') else '',
+            self.ip_filter_var.get() if hasattr(self, 'ip_filter_var') else '',
+            self.port_filter_var.get() if hasattr(self, 'port_filter_var') else '',
+        )
+
+    def _packet_matches_capture_filters(self, packet):
+        proto_filter, ip_filter, port_filter = getattr(self, '_live_filters', ('', '', ''))
+        name = packet.get('proto_name')
+        if proto_filter == "TCP" and name not in ('TCP', 'HTTP', 'HTTPS'):
+            return False
+        if proto_filter == "UDP" and name not in ('UDP', 'DNS'):
+            return False
+        if proto_filter == "ICMP" and name != 'ICMP':
+            return False
+        if proto_filter == "HTTP" and name != 'HTTP':
+            return False
+        if proto_filter == "HTTPS" and name != 'HTTPS':
+            return False
+        if proto_filter == "DNS" and name != 'DNS':
+            return False
+        if ip_filter and ip_filter not in packet['src'] and ip_filter not in packet['dst']:
+            return False
+        if port_filter:
+            try:
+                port_num = int(port_filter)
+            except ValueError:
+                port_num = None
+            if port_num is not None and packet.get('sport') != port_num and packet.get('dport') != port_num:
+                return False
+        return True
+
+    def _frame_to_packet(self, cls, data, timestamp):
+        """Turn one BPF frame into the dict the rest of the app already uses."""
+        if cls is None or not data:
+            return None
+        try:
+            frame = cls(data)
+        except Exception:
+            return None
+
+        from scapy.layers.inet import ICMP, IP, TCP, UDP
+        from scapy.layers.inet6 import IPv6
+
+        ip4 = frame.getlayer(IP)
+        ip6 = frame.getlayer(IPv6) if ip4 is None else None
+        ip_layer = ip4 if ip4 is not None else ip6
+        if ip_layer is None:
+            return None
+
+        if ip4 is not None:
+            version = 4
+            ttl = int(ip4.ttl)
+            protocol = int(ip4.proto)
+            ihl = int(ip4.ihl)
+        else:
+            version = 6
+            ttl = int(ip6.hlim)
+            protocol = int(ip6.nh)
+            ihl = 0
+
+        packet = {
+            'time': timestamp or time.time(),
+            'version': version,
+            'ihl': ihl,
+            'ttl': ttl,
+            'protocol': protocol,
+            'src': ip_layer.src,
+            'dst': ip_layer.dst,
+            'raw': data,
+            'len': len(data),
+        }
+
+        tcp = frame.getlayer(TCP)
+        udp = frame.getlayer(UDP)
+        icmp = frame.getlayer(ICMP)
+        if tcp is not None:
+            packet['proto_name'] = 'TCP'
+            packet['sport'] = int(tcp.sport)
+            packet['dport'] = int(tcp.dport)
+            packet['seq'] = int(tcp.seq)
+            packet['ack'] = int(tcp.ack)
+            packet['flags'] = int(tcp.flags)
+            packet['flags_str'] = self.parse_tcp_flags(packet['flags'])
+            payload = bytes(tcp.payload)
+            if payload:
+                packet['payload'] = payload
+                if payload[:3] == b'\x16\x03':
+                    packet['proto_name'] = 'HTTPS'
+                elif payload[:4] in (b'GET ', b'POST', b'HEAD', b'PUT ') or payload[:5] == b'HTTP/':
+                    packet['proto_name'] = 'HTTP'
+            elif 443 in (packet['sport'], packet['dport']):
+                packet['proto_name'] = 'HTTPS'
+        elif udp is not None:
+            packet['proto_name'] = 'UDP'
+            packet['sport'] = int(udp.sport)
+            packet['dport'] = int(udp.dport)
+            packet['length'] = int(udp.len)
+            payload = bytes(udp.payload)
+            if payload:
+                packet['payload'] = payload
+            if packet['sport'] in (53, 5353) or packet['dport'] in (53, 5353):
+                packet['proto_name'] = 'DNS'
+        elif icmp is not None:
+            packet['proto_name'] = 'ICMP'
+            packet['type'] = int(icmp.type)
+            packet['code'] = int(icmp.code)
+            payload = bytes(icmp.payload)
+            if payload:
+                packet['payload'] = payload
+        else:
+            packet['proto_name'] = f'IP ({protocol})'
+        return packet
+
+    def _end_capture_empty(self):
+        """Stop capture and leave the packet list empty. No simulated traffic."""
+        self.is_capturing = False
+        self.captured_packets.clear()
+        try:
+            while not self.packet_queue.empty():
+                self.packet_queue.get_nowait()
+        except Exception:
+            pass
+        if hasattr(self, "setup_virtual_treeview"):
+            self.setup_virtual_treeview.delete(*self.setup_virtual_treeview.get_children())
+        self.start_button.config(state=tk.NORMAL)
+        self.stop_button.config(state=tk.DISABLED)
+        self.status_bar.config(text="")
+
+    def _capture_bpf(self):
+        """Live capture on macOS through /dev/bpf, the same device Wireshark uses."""
+        import select
+        iface = self.real_interface
+        promisc = getattr(self, '_capture_promisc', False)
+        try:
+            # Register Ethernet and IP layers before the socket looks up DLT_EN10MB.
+            import scapy.layers.inet  # noqa: F401
+            import scapy.layers.inet6  # noqa: F401
+            import scapy.layers.l2  # noqa: F401
+            from scapy.arch.bpf.supersocket import L2bpfListenSocket
+            sock = L2bpfListenSocket(iface=iface, promisc=promisc)
+        except Exception as e:
+            print(f"BPF capture failed on {iface}: {e}")
+            self.root.after(0, self._end_capture_empty)
+            return
+
+        print(f"BPF capture on {iface} (promiscuous={promisc})")
+        try:
+            while self.is_capturing:
+                ready, _, _ = select.select([sock], [], [], 0.2)
+                if not ready:
+                    continue
+                _cls, data, ts = sock.recv_raw()
+                if not data:
+                    continue
+                packet = self._frame_to_packet(_cls, data, ts)
+                if packet is None or not self._packet_matches_capture_filters(packet):
+                    continue
+                self.captured_packets.append(packet)
+                self.packet_queue.put(packet)
+        finally:
+            sock.close()
+            print(f"BPF capture closed on {iface}")
+
     def capture_packets(self):
         """Packet capture thread with security improvements"""
+        import sys
+        if sys.platform == 'darwin':
+            self._capture_bpf()
+            return
         try:
             import socket
             import struct
             import time
-            import sys
             import os
             
             # Check if the program is running as administrator
@@ -1942,12 +2228,7 @@ class NetworkAnalyzer:
                 
             if not admin_mode:
                 print("WARNING: Program not running as administrator/root")
-                self.status_bar.config(text="WARNING: Run as administrator to capture real packets")
-                messagebox.showwarning("Insufficient permissions",
-                "To capture network packets, you must run the software as an administrator.\n\n"
-                "Simulation mode will be used.")
-                if self.is_capturing:
-                    self.generate_test_traffic()
+                self.root.after(0, self._end_capture_empty)
                 return
             
             # Limit the doors monitored for safety if not in promiscuous mode
@@ -1968,16 +2249,14 @@ class NetworkAnalyzer:
                     s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_IP)
                     print("Using socket IPPROTO_IP (Windows)")
                 else:
-                    # On Linux/Unix, we use AF_Packet to capture everything
-
+                    # Linux uses AF_PACKET. macOS has no such family, so use the raw IP fallback.
+                    if not hasattr(socket, "AF_PACKET"):
+                        raise OSError("AF_PACKET is not available on this platform")
                     s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.ntohs(0x0003))
-                    print("Using socket AF_PACKET (Linux/Unix)")
+                    print("Using socket AF_PACKET (Linux)")
             except PermissionError:
                 print("Permissions Error: Run the software as administrator/root")
-                messagebox.showerror("Permissions error",
-                "To capture packets you need to run the software as administrator/root")
-                if self.is_capturing:
-                    self.generate_test_traffic()
+                self.root.after(0, self._end_capture_empty)
                 return
             except socket.error as e:
                 print(f"Failed to create primary raw socket: {str(e)}")
@@ -1995,21 +2274,11 @@ class NetworkAnalyzer:
                         print("WARNING: Using IPPROTO_TCP socket - will only capture TCP packets")
                     except PermissionError:
                         print("Permissions Error: Run this software as administrator/root")
-                        messagebox.showerror("Permissions error",
-                        "To capture packets you need to run the software as administrator/root")
-                        if self.is_capturing:
-                            self.generate_test_traffic()
+                        self.root.after(0, self._end_capture_empty)
                         return
                     except socket.error as e:
                         print(f"Unable to create any raw socket: {str(e)}")
-                        messagebox.showerror("Socket Error",
-                        f"Unable to create raw socket: {str(e)}\n\n"
-                        f"This error is often caused by insufficient permissions.\n"
-                        f"Simulation mode will be used.")
-                        # Fallback with simulated packages
-
-                        if self.is_capturing:
-                            self.generate_test_traffic()
+                        self.root.after(0, self._end_capture_empty)
                         return
             
             # Get the IP address of the selected interface
@@ -2050,8 +2319,7 @@ class NetworkAnalyzer:
                     print(f"Socket bind to {ip}")
             except Exception as e:
                 print(f"Socket binding error: {str(e)}")
-                if self.is_capturing:
-                    self.generate_test_traffic()
+                self.root.after(0, self._end_capture_empty)
                 return
             
             # On Windows, we have to set the socket in promiscuous mode if requested
@@ -2796,11 +3064,11 @@ class NetworkAnalyzer:
                 
                 # Create string info
 
-                if proto == 'TCP':
+                if proto in ('TCP', 'HTTP', 'HTTPS'):
                     info = f"Port src: {packet['sport']}, Port dst: {packet['dport']}"
                     if 'flags_str' in packet:
                         info += f", Flags: {packet['flags_str']}"
-                elif proto == 'UDP':
+                elif proto in ('UDP', 'DNS'):
                     info = f"Port src: {packet['sport']}, Port dst: {packet['dport']}"
                     if 'length' in packet:
                         info += f", Len: {packet['length']}"
@@ -2839,7 +3107,7 @@ class NetworkAnalyzer:
         if self.is_capturing:
             # Verification that self.real_ interface exists before using it
 
-            interface_name = getattr(self, 'real_interface', 'interfaccia sconosciuta')
+            interface_name = getattr(self, 'real_interface', tr('unknown interface'))
             self.status_bar.config(text=f"Capturing on {interface_name}... Packets: {self.packet_counter} (Queue: {queue_size})")
                 
         # Fixed interval instead of dynamic
@@ -2892,7 +3160,7 @@ class NetworkAnalyzer:
         
         # Tcp
 
-        if packet.get('proto_name') == 'TCP':
+        if packet.get('proto_name') in ('TCP', 'HTTP', 'HTTPS'):
             tcp_id = self.packet_details.insert("", tk.END, text="Transmission Control Protocol", open=True)
             
             # Use Sports and Dport fields correctly
@@ -2922,7 +3190,7 @@ class NetworkAnalyzer:
         
         # Udp
 
-        elif packet.get('proto_name') == 'UDP':
+        elif packet.get('proto_name') in ('UDP', 'DNS'):
             udp_id = self.packet_details.insert("", tk.END, text="User Datagram Protocol", open=True)
             
             # Use Sports and Dport fields correctly
@@ -3444,8 +3712,8 @@ class NetworkAnalyzer:
         protocols_sorted = dict(sorted(protocols.items(), key=lambda x: x[1], reverse=True))
         bars = ax.bar(protocols_sorted.keys(), protocols_sorted.values(), color='#5e81ac')
         
-        ax.set_title('Distribuzione protocolli')
-        ax.set_ylabel('Numero pacchetti')
+        ax.set_title(tr('Protocol distribution'))
+        ax.set_ylabel(tr('Number of packets'))
         ax.tick_params(axis='x', rotation=45)
         
         for bar in bars:
@@ -3515,7 +3783,7 @@ class NetworkAnalyzer:
         
         nx.draw_networkx_labels(G, pos, font_size=8, font_color='black', ax=ax)
         
-        ax.set_title('Flussi di rete')
+        ax.set_title(tr('Network flows'))
         ax.set_axis_off()
         
         self.flow_fig.tight_layout()
@@ -6459,7 +6727,7 @@ class NetworkAnalyzer:
         # Create severity filter dialog first
 
         filter_window = tk.Toplevel(self.root)
-        filter_window.title("Filtra per Severità")
+        filter_window.title(tr("Filter by severity"))
         filter_window.transient(self.root)
         filter_window.iconbitmap(ico_path)
         filter_window.grab_set()
@@ -6573,8 +6841,8 @@ class NetworkAnalyzer:
             # Verifica connessione Ollama
             if not self.ollama_validator.check_connection():
                 response = messagebox.askyesno(
-                    "Ollama non disponibile",
-                    "Ollama non è raggiungibile. Vuoi continuare solo con l'analisi ML?"
+                    tr("Ollama unavailable"),
+                    tr("Ollama is unreachable. Continue with ML analysis only?")
                 )
                 if not response:
                     return False
@@ -6981,7 +7249,7 @@ class NetworkAnalyzer:
         selected_items = self.threat_tree.selection()
         
         if not selected_items:
-            messagebox.showinfo("Information", "Nessun elemento selezionato. Seleziona almeno un'anomalia ML nella lista.")
+            messagebox.showinfo("Information", tr("No item selected. Select at least one ML anomaly in the list."))
             return
         
         # Filter only ML anomalies
@@ -6998,11 +7266,10 @@ class NetworkAnalyzer:
         
         if not ml_items:
             if non_ml_items > 0:
-                messagebox.showinfo("Information", 
-                    f"Hai selezionato {non_ml_items} elementi, ma nessuno di questi è un'anomalia ML.\n"
-                    "Solo le anomalie rilevate tramite Machine Learning possono essere segnalate come falsi positivi.")
+                messagebox.showinfo("Information",
+                    tr("You selected {count} items, but none of them is an ML anomaly.\nOnly anomalies detected by machine learning can be reported as false positives.").format(count=non_ml_items))
             else:
-                messagebox.showinfo("Information", "Nessuna anomalia ML selezionata")
+                messagebox.showinfo("Information", tr("No ML anomaly selected"))
             return
         
         # Initialize counters and lists for tracking
@@ -7037,37 +7304,35 @@ class NetworkAnalyzer:
         # Avvisa in caso di elementi non validi
         if invalid_items:
             messagebox.showwarning(
-                "Attenzione", 
-                f"{len(invalid_items)} elementi selezionati non contengono un indice pacchetto valido."
+                tr("Warning"),
+                tr("{count} selected items do not contain a valid packet index.").format(count=len(invalid_items))
             )
         
         # If everyone has already been marked, warn the user
         if not to_be_marked and already_marked:
             messagebox.showinfo(
-                "Information", 
-                f"Tutti i {len(already_marked)} pacchetti selezionati sono già stati contrassegnati come falsi positivi."
+                "Information",
+                tr("All {count} selected packets have already been marked as false positives.").format(count=len(already_marked))
             )
             return
         
         # If nothing to mark after filtering, exit
         if not to_be_marked:
             if not already_marked and not invalid_items:
-                messagebox.showinfo("Information", "Nessun pacchetto valido da contrassegnare come falso positivo.")
+                messagebox.showinfo("Information", tr("No valid packet to mark as a false positive."))
             return
         
         # If some are already marked and others are not, ask for confirmation
         message = ""
         if to_be_marked and already_marked:
-            message = (f"Hai selezionato {len(ml_items)} anomalie:\n"
-                    f"- {len(already_marked)} sono già state contrassegnate come falsi positivi\n"
-                    f"- {len(to_be_marked)} saranno contrassegnate come nuovi falsi positivi\n\n"
-                    "Vuoi procedere con la marcatura dei nuovi falsi positivi?")
+            message = tr("You selected {total} anomalies:\n- {already} have already been marked as false positives\n- {new} will be marked as new false positives\n\nMark the new false positives?").format(
+                    total=len(ml_items), already=len(already_marked), new=len(to_be_marked))
         elif to_be_marked:
-            message = (f"Vuoi segnalare {len(to_be_marked)} anomalie come falsi positivi?\n\n"
-                    "Questo aiuterà il modello ad apprendere e migliorare la sua precisione.")
+            message = tr("Do you want to report {count} anomalies as false positives?\n\nThis helps the model learn and improve its accuracy.").format(
+                    count=len(to_be_marked))
         
         # Ask confirmation
-        confirm = messagebox.askyesno("Conferma", message)
+        confirm = messagebox.askyesno(tr("Confirm"), message)
         if not confirm:
             return
         
@@ -7137,16 +7402,15 @@ class NetworkAnalyzer:
         # Notification to the user and offer retraining if there are quite examples
         if marked_count > 0:
             messagebox.showinfo(
-                "Operazione completata", 
-                f"{marked_count} nuovi pacchetti contrassegnati come falsi positivi."
+                tr("Operation completed"),
+                tr("{count} new packets marked as false positives.").format(count=marked_count)
             )
             
             if len(self.known_good_packets) >= 10:  # Augmented threshold
                 retrain = messagebox.askyesno(
-                    "Miglioramento del modello", 
-                    f"Hai segnalato {len(self.known_good_packets)} pacchetti come falsi positivi.\n\n"
-                    "Vuoi aggiornare il modello ML per migliorare la precisione?\n"
-                    "Questo processo utilizzerà i pacchetti segnalati come esempi noti di traffico normale."
+                    tr("Model improvement"),
+                    tr("You have reported {count} packets as false positives.\n\nUpdate the ML model to improve accuracy?\nThis uses the reported packets as known examples of normal traffic.").format(
+                        count=len(self.known_good_packets))
                 )
                 if retrain:
                     self.retrain_model_with_false_positives()
@@ -7156,7 +7420,7 @@ class NetworkAnalyzer:
         # Create Progress Window with the style of the Analyze_threats window
 
         progress_window = tk.Toplevel(self.root)
-        progress_window.title("Aggiornamento Modello ML")
+        progress_window.title(tr("ML model update"))
         progress_window.transient(self.root)
         progress_window.iconbitmap(ico_path)
         progress_window.grab_set()
@@ -8537,7 +8801,7 @@ class NetworkAnalyzer:
         
         #--- Tab 2: Connection details --- #
         connections_frame = ttk.Frame(cloud_notebook)
-        cloud_notebook.add(connections_frame, text="Connessioni")
+        cloud_notebook.add(connections_frame, text=tr("Connections"))
         
         # Frames for table and scrollbar
         table_frame = ttk.Frame(connections_frame)
@@ -8549,31 +8813,31 @@ class NetworkAnalyzer:
             conn_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
             
             # Configura colonne e larghezze
-            conn_tree.heading("Timestamp", text="Ora")
+            conn_tree.heading("Timestamp", text=tr("Time"))
             conn_tree.column("Timestamp", width=SMALL_COLUMN_WIDTH)
             
-            conn_tree.heading("Direction", text="Dir")
+            conn_tree.heading("Direction", text=tr("Direction"))
             conn_tree.column("Direction", width=50)
             
-            conn_tree.heading("Source", text="Source")
+            conn_tree.heading("Source", text=tr("Source"))
             conn_tree.column("Source", width=MEDIUM_COLUMN_WIDTH)
             
-            conn_tree.heading("Destination", text="Destination")
+            conn_tree.heading("Destination", text=tr("Destination"))
             conn_tree.column("Destination", width=MEDIUM_COLUMN_WIDTH)
             
-            conn_tree.heading("Protocol", text="Protocol")
+            conn_tree.heading("Protocol", text=tr("Protocol"))
             conn_tree.column("Protocol", width=SMALL_COLUMN_WIDTH)
             
-            conn_tree.heading("Port", text="Port")
+            conn_tree.heading("Port", text=tr("Port"))
             conn_tree.column("Port", width=60)
             
-            conn_tree.heading("Category", text="Category")
+            conn_tree.heading("Category", text=tr("Category"))
             conn_tree.column("Category", width=MEDIUM_COLUMN_WIDTH)
             
-            conn_tree.heading("Provider", text="Provider")
+            conn_tree.heading("Provider", text=tr("Provider"))
             conn_tree.column("Provider", width=MEDIUM_COLUMN_WIDTH)
             
-            conn_tree.heading("Domain", text="Domain")
+            conn_tree.heading("Domain", text=tr("Domain"))
             conn_tree.column("Domain", width=LARGE_COLUMN_WIDTH)
             
             # Vertical scrollbar
@@ -8856,13 +9120,16 @@ class NetworkAnalyzer:
             header_frame.pack(fill=tk.X, pady=(0, 10))
             
             ttk.Label(header_frame, text=f"Threat: {threat_type}", font=("Arial", 16, "bold")).pack(anchor=tk.W)
-            ttk.Label(header_frame, text=f"Packet #{packet_id} • {timestamp} • Severità: {severity}").pack(anchor=tk.W)
+            ttk.Label(header_frame, text=tr("Packet #{packet_id} • {timestamp} • Severity: {severity}").format(packet_id=packet_id, timestamp=timestamp, severity=severity)).pack(anchor=tk.W)
             ttk.Label(header_frame, text=f"Source: {src_ip} → Destination: {dst_ip}").pack(anchor=tk.W)
             
             if 'proto_name' in threat_packet:
                 proto_info = f"Protocol: {threat_packet.get('proto_name', 'Unknown')}"
                 if 'sport' in threat_packet and 'dport' in threat_packet:
-                    proto_info += f" • Porte: {threat_packet['sport']} → {threat_packet['dport']}"
+                    proto_info = tr("Protocol: {proto} • Ports: {sport} → {dport}").format(
+                        proto=threat_packet.get('proto_name', 'Unknown'),
+                        sport=threat_packet['sport'],
+                        dport=threat_packet['dport'])
                 ttk.Label(header_frame, text=proto_info).pack(anchor=tk.W)
             
             # Notebook for cards
@@ -9605,7 +9872,9 @@ class NetworkAnalyzer:
             src_info = "No information available"
             if hasattr(self, 'threat_db') and 'ip' in self.threat_db:
                 if src_ip in self.threat_db['ip']:
-                    src_info = f"IP conosciuto: {self.threat_db['ip'][src_ip]['type']}, Severità: {self.threat_db['ip'][src_ip]['severity']}"
+                    src_info = tr("Known IP: {kind}, Severity: {severity}").format(
+                        kind=self.threat_db['ip'][src_ip]['type'],
+                        severity=self.threat_db['ip'][src_ip]['severity'])
                     if 'description' in self.threat_db['ip'][src_ip]:
                         src_info += f", {self.threat_db['ip'][src_ip]['description']}"
             

@@ -14,7 +14,6 @@ import re
 import socket
 import warnings
 import traceback
-from ctypes import windll
 from add_ico_hook import resource_path
 
 import ctypes
@@ -28,6 +27,20 @@ except:
 
 ico_path = resource_path("wiredigg.ico")
 
+
+def _safe_iconbitmap(self, bitmap=None, default=None):
+    """Tk iconbitmap only accepts Windows .ico files. Ignore that failure elsewhere."""
+    try:
+        if default is not None:
+            self.tk.call("wm", "iconbitmap", self._w, "-default", default)
+        elif bitmap:
+            return self.tk.call("wm", "iconbitmap", self._w, bitmap)
+        return self.tk.call("wm", "iconbitmap", self._w)
+    except tk.TclError:
+        return ""
+
+
+tk.Wm.iconbitmap = _safe_iconbitmap
 
 warnings.filterwarnings('ignore')
 
@@ -1594,10 +1607,11 @@ class NetworkAnalyzer:
                     s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_IP)
                     print("Using socket IPPROTO_IP (Windows)")
                 else:
-                    # On Linux/Unix, we use AF_Packet to capture everything
-
+                    # Linux uses AF_PACKET. macOS has no such family, so use the raw IP fallback.
+                    if not hasattr(socket, "AF_PACKET"):
+                        raise OSError("AF_PACKET is not available on this platform")
                     s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.ntohs(0x0003))
-                    print("Using socket AF_PACKET (Linux/Unix)")
+                    print("Using socket AF_PACKET (Linux)")
             except PermissionError:
                 print("Permissions Error: Run the software as administrator/root")
                 messagebox.showerror("Permissions error",
